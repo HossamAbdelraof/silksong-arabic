@@ -28,13 +28,15 @@ _HAS_ARABIC_ANY_RE = re.compile(r"[\u0600-\u06FF\uFE70-\uFEFC]")
 def _is_keep_english_key(sheet: str, key: str) -> bool:
     """Keep titles, names, and locations in English to avoid literal translation."""
     ku = key.upper()
-    return ku.endswith(("_NAME", "_TITLE", "_LOC")) or ku.startswith("NAME_")
+    return ku.endswith(("_NAME", "_TITLE", "_LOC")) or ku.startswith(("NAME_", "INV_NAME_"))
 
 
 def _get_wrap_config(sheet: str, key: str) -> tuple[int, bool]:
     """Return (max_chars, align_right) tailored to the Silksong UI container."""
     ku = key.upper()
-    if "_DESC" in ku and any(m in ku for m in _SHOP_MARKERS):
+    if sheet in {"Tools", "UI"} or (
+        "_DESC" in ku and any(m in ku for m in _SHOP_MARKERS)
+    ):
         return (24, True)
     if sheet in NARROW_SHEETS or any(m in ku for m in ("_DESC", "_WALL", "_INV")):
         return (30, False)
