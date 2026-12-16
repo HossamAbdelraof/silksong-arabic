@@ -1,0 +1,20 @@
+# Never commit copyrighted game binaries or extracted English game scripts
+backup/
+build/
+extracted_en/
+*.assets
+*.bundle
+*.resS
+restore_original.bat
+
+# Installer build outputs & duplicated runtime copies
+installer/dist/
+installer/build/
+installer/*.spec
+installer/data/translations_ar/
+installer/data/lib/
+
+# Python cache
+__pycache__/
+*.pyc
+.venv/

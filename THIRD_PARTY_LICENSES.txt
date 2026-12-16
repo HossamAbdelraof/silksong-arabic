@@ -1,0 +1,13 @@
+Third-Party Notices & Copyright Disclaimer
+===========================================
+
+1. Hollow Knight: Silksong
+   Hollow Knight: Silksong and all original game assets, characters, and scripts
+   are the property of Team Cherry. This repository contains ZERO copyrighted
+   game binaries (.assets / .bundle / .resS) and ZERO extracted original English
+   game dumps. The patcher reads the user's own legally installed game files
+   locally at install time.
+
+2. Amiri Arabic Font (assets_fonts/Amiri-Regular.ttf)
+   Licensed under the SIL Open Font License, Version 1.1 (OFL 1.1).
+   Full license text is included in assets_fonts/OFL.txt.
