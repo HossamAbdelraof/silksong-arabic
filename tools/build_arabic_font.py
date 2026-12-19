@@ -15,7 +15,7 @@ from arabic_shaper import _ARABIC_FORMS, process_silksong_text
 from unity_io import SerializedFileV22, UnityFSBundle
 
 _PROJ_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_OFL_FONT = os.path.join(_PROJ_ROOT, "assets_fonts", "Amiri-Regular.ttf")
+_OFL_FONT = os.path.join(_PROJ_ROOT, "fonts", "Amiri-Regular.ttf")
 DEFAULT_FONT_PATH = _OFL_FONT if os.path.isfile(_OFL_FONT) else r"C:\Windows\Fonts\arabtype.ttf"
 ATLAS_SIZE = 1024
 PADDING = 5

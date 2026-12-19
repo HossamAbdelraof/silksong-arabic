@@ -1,4 +1,4 @@
-# Never commit copyrighted game binaries or extracted English game scripts
+# Local game backups and build artifacts
 backup/
 build/
 extracted_en/
@@ -7,14 +7,9 @@ extracted_en/
 *.resS
 restore_original.bat
 
-# Installer build outputs & duplicated runtime copies
-installer/dist/
-installer/build/
-installer/*.spec
-installer/data/translations_ar/
-installer/data/lib/
-installer_cs/*.exe
-installer_cs/*.zip
+# Compiled installer outputs
+src/*.exe
+src/*.zip
 
 # Python cache
 __pycache__/
