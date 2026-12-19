@@ -13,6 +13,8 @@ installer/build/
 installer/*.spec
 installer/data/translations_ar/
 installer/data/lib/
+installer_cs/*.exe
+installer_cs/*.zip
 
 # Python cache
 __pycache__/
