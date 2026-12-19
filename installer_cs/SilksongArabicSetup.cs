@@ -40,7 +40,23 @@ namespace SilksongArabicSetup
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new SetupForm());
+            var form = new SetupForm();
+            if (args.Length >= 2 && args[0] == "--screenshot")
+            {
+                string outPath = args[1];
+                form.Shown += delegate
+                {
+                    form.Refresh();
+                    Application.DoEvents();
+                    using (var bmp = new Bitmap(form.Width, form.Height))
+                    {
+                        form.DrawToBitmap(bmp, new Rectangle(0, 0, form.Width, form.Height));
+                        bmp.Save(outPath, System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                    form.Close();
+                };
+            }
+            Application.Run(form);
         }
     }
 
@@ -1116,6 +1132,11 @@ namespace SilksongArabicSetup
 
         public static void InstallPatch(string gameRoot, Action<string> log)
         {
+            InstallPatch(gameRoot, log, null);
+        }
+
+        public static void InstallPatch(string gameRoot, Action<string> log, Action<int> progress)
+        {
             string dataDir = ResolveDataDir(gameRoot);
             string raPath = Path.Combine(dataDir, "resources.assets");
             string fbPath = Path.Combine(dataDir, "StreamingAssets", "aa", "StandaloneWindows64", "fonts_assets_russian.bundle");
@@ -1124,16 +1145,18 @@ namespace SilksongArabicSetup
             string bkRa = Path.Combine(backupDir, "resources.assets");
             string bkFb = Path.Combine(backupDir, "fonts_assets_russian.bundle");
 
+            if (progress != null) progress(10);
             if (!File.Exists(bkRa) || !File.Exists(bkFb))
             {
-                log("جاري حفظ نسخة احتياطية من الملفات الأصلية...");
+                log("جاري حفظ نسخة احتياطية...");
                 File.Copy(raPath, bkRa, true);
                 File.Copy(fbPath, bkFb, true);
             }
             else
             {
-                log("تم العثور على نسخة احتياطية سابقة — جاري البناء منها بأمان...");
+                log("جاري تجهيز الملفات...");
             }
+            if (progress != null) progress(25);
 
             byte[] fontPackBytes;
             var translations = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
@@ -1162,7 +1185,8 @@ namespace SilksongArabicSetup
                 }
             }
 
-            log("جاري قراءة نصوص اللعبة وتطبيق التعريب...");
+            log("جاري تطبيق التعريب...");
+            if (progress != null) progress(45);
             var sf = new SerializedFileV22(File.ReadAllBytes(bkRa));
             var enSheets = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
             var ruPids = new Dictionary<string, long>(StringComparer.Ordinal);
@@ -1227,9 +1251,9 @@ namespace SilksongArabicSetup
 
             byte[] newRa = sf.Rebuild(replacements);
             File.WriteAllBytes(raPath, newRa);
-            log("تم تحديث resources.assets بنجاح (" + arCount + " ملفات معرّبة).");
+            if (progress != null) progress(75);
 
-            log("جاري حقن الخط العربي داخل حزمة الخطوط...");
+            log("جاري تثبيت الخط العربي...");
             byte[] titleFi = new byte[72];
             byte[] bodyFi = new byte[72];
             int fp = 0;
@@ -1280,11 +1304,18 @@ namespace SilksongArabicSetup
             bundle.NodeBlobs[1] = ress;
 
             File.WriteAllBytes(fbPath, bundle.Write());
-            log("اكتمل تثبيت التعريب بنجاح! افتح اللعبة واختر: Arabic (Dialogues) من قائمة اللغة.");
+            if (progress != null) progress(100);
+            log("تم التثبيت بنجاح — اختر Arabic (Dialogues) من إعدادات اللغة.");
         }
 
         public static void UninstallPatch(string gameRoot, Action<string> log)
         {
+            UninstallPatch(gameRoot, log, null);
+        }
+
+        public static void UninstallPatch(string gameRoot, Action<string> log, Action<int> progress)
+        {
+            if (progress != null) progress(25);
             string dataDir = ResolveDataDir(gameRoot);
             string raPath = Path.Combine(dataDir, "resources.assets");
             string fbPath = Path.Combine(dataDir, "StreamingAssets", "aa", "StandaloneWindows64", "fonts_assets_russian.bundle");
@@ -1292,10 +1323,12 @@ namespace SilksongArabicSetup
             string bkRa = Path.Combine(backupDir, "resources.assets");
             string bkFb = Path.Combine(backupDir, "fonts_assets_russian.bundle");
             if (!File.Exists(bkRa) || !File.Exists(bkFb))
-                throw new FileNotFoundException("لم يتم العثور على مجلد النسخة الاحتياطية ArabicPatch_Backup.");
+                throw new FileNotFoundException("لا توجد نسخة احتياطية للاستعادة.");
+            if (progress != null) progress(65);
             File.Copy(bkRa, raPath, true);
             File.Copy(bkFb, fbPath, true);
-            log("تمت استعادة ملفات اللعبة الأصلية 100% بنجاح.");
+            if (progress != null) progress(100);
+            log("تمت استعادة الملفات الأصلية بنجاح.");
         }
 
         public static void RunCliTest(string tempDir)
@@ -1340,169 +1373,301 @@ namespace SilksongArabicSetup
         }
     }
 
-    // ---------- Native Dark WinForms UI ----------
+    // ---------- Minimal Flat Progress Bar ----------
+    sealed class FlatProgressBar : Control
+    {
+        private int _value;
+        public Color TrackColor { get; set; }
+        public Color FillColor { get; set; }
+
+        public int Value
+        {
+            get { return _value; }
+            set
+            {
+                int v = value < 0 ? 0 : (value > 100 ? 100 : value);
+                if (v != _value)
+                {
+                    _value = v;
+                    Invalidate();
+                }
+            }
+        }
+
+        public FlatProgressBar()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
+            TrackColor = Color.FromArgb(14, 16, 22);
+            FillColor = Color.FromArgb(201, 75, 75);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            using (var bg = new SolidBrush(TrackColor))
+                e.Graphics.FillRectangle(bg, ClientRectangle);
+            if (_value > 0)
+            {
+                int w = (int)(ClientRectangle.Width * (_value / 100.0));
+                if (w > 0)
+                {
+                    using (var fg = new SolidBrush(FillColor))
+                        e.Graphics.FillRectangle(fg, 0, 0, w, ClientRectangle.Height);
+                }
+            }
+        }
+    }
+
+    // ---------- Clean Finished-Product Dark WinForms UI ----------
     sealed class SetupForm : Form
     {
         private readonly TextBox _pathBox;
-        private readonly RichTextBox _logBox;
+        private readonly Label _lblBadge;
+        private readonly Label _lblStatus;
+        private readonly FlatProgressBar _progressBar;
         private readonly Button _btnInstall;
         private readonly Button _btnRestore;
         private readonly Button _btnBrowseFolder;
         private readonly Button _btnBrowseExe;
 
+        private static readonly Color BgMain = Color.FromArgb(19, 21, 27);
+        private static readonly Color BgCard = Color.FromArgb(28, 31, 40);
+        private static readonly Color BorderCard = Color.FromArgb(46, 51, 64);
+        private static readonly Color TextMain = Color.FromArgb(240, 236, 228);
+        private static readonly Color TextMuted = Color.FromArgb(156, 163, 178);
+        private static readonly Color Accent = Color.FromArgb(201, 75, 75);
+        private static readonly Color AccentHover = Color.FromArgb(219, 90, 90);
+        private static readonly Color BtnDark = Color.FromArgb(40, 45, 57);
+        private static readonly Color BtnDarkHover = Color.FromArgb(54, 60, 75);
+        private static readonly Color OkGreen = Color.FromArgb(95, 205, 130);
+        private static readonly Color WarnAmber = Color.FromArgb(235, 185, 90);
+        private static readonly Color ErrRed = Color.FromArgb(235, 105, 105);
+
         public SetupForm()
         {
-            Text = "Silksong Arabic Setup | مثبّت تعريب سيلك سونغ";
-            Size = new Size(680, 470);
+            Text = "Silksong Arabic Setup";
+            ClientSize = new Size(540, 302);
             StartPosition = FormStartPosition.CenterScreen;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
-            BackColor = Color.FromArgb(20, 22, 28);
-            ForeColor = Color.FromArgb(238, 234, 224);
+            BackColor = BgMain;
+            ForeColor = TextMain;
+            Font = new Font("Segoe UI", 9F);
 
-            Color cardBg = Color.FromArgb(30, 34, 43);
-            Color fg = Color.FromArgb(238, 234, 224);
-            Color muted = Color.FromArgb(169, 176, 191);
-            Color accent = Color.FromArgb(201, 75, 75);
-            Color btnDark = Color.FromArgb(45, 51, 64);
+            // Top crimson accent strip
+            var accentStrip = new Panel
+            {
+                BackColor = Accent,
+                Bounds = new Rectangle(0, 0, 540, 3)
+            };
+            Controls.Add(accentStrip);
 
+            // Header title & subtitle (separated LTR English + RTL Arabic for clean BiDi)
             var title = new Label
             {
-                Text = "تعريب Hollow Knight: Silksong (بدون مودات)",
-                Font = new Font("Tahoma", 13F, FontStyle.Bold),
-                ForeColor = fg,
+                Text = "Hollow Knight: Silksong",
+                Font = new Font("Segoe UI", 16F, FontStyle.Bold),
+                ForeColor = TextMain,
                 AutoSize = false,
                 TextAlign = ContentAlignment.MiddleCenter,
-                Bounds = new Rectangle(16, 14, 632, 30)
+                Bounds = new Rectangle(20, 18, 500, 32)
             };
             Controls.Add(title);
 
             var subtitle = new Label
             {
-                Text = "يعمل على كل النسخ (Steam / Xbox Game Pass / GOG / Portable) وعلى أي ويندوز 10/11 بدون بايثون",
-                Font = new Font("Tahoma", 8.5F),
-                ForeColor = muted,
+                Text = "التعريب العربي  ·  الإصدار 1.2",
+                Font = new Font("Segoe UI", 9.5F),
+                ForeColor = TextMuted,
+                RightToLeft = RightToLeft.Yes,
                 AutoSize = false,
                 TextAlign = ContentAlignment.MiddleCenter,
-                Bounds = new Rectangle(16, 46, 632, 22)
+                Bounds = new Rectangle(20, 50, 500, 22)
             };
             Controls.Add(subtitle);
 
+            // Game folder card
             var card = new Panel
             {
-                BackColor = cardBg,
-                Bounds = new Rectangle(18, 76, 628, 96)
+                BackColor = BgCard,
+                Bounds = new Rectangle(24, 88, 492, 100)
+            };
+            card.Paint += delegate(object s, PaintEventArgs e)
+            {
+                using (var pen = new Pen(BorderCard))
+                    e.Graphics.DrawRectangle(pen, 0, 0, card.Width - 1, card.Height - 1);
             };
             Controls.Add(card);
 
             var lblPath = new Label
             {
-                Text = "مجلد اللعبة (يمكنك تحديده يدوياً إذا لم يُكتشف تلقائياً):",
-                Font = new Font("Tahoma", 9F, FontStyle.Bold),
-                ForeColor = fg,
+                Text = "مجلد اللعبة",
+                Font = new Font("Segoe UI", 9F, FontStyle.Bold),
+                ForeColor = TextMain,
                 RightToLeft = RightToLeft.Yes,
-                TextAlign = ContentAlignment.MiddleRight,
-                Bounds = new Rectangle(12, 8, 604, 22)
+                TextAlign = ContentAlignment.MiddleLeft,
+                Bounds = new Rectangle(320, 10, 156, 22)
             };
             card.Controls.Add(lblPath);
 
+            _lblBadge = new Label
+            {
+                Font = new Font("Segoe UI", 8.5F),
+                RightToLeft = RightToLeft.Yes,
+                TextAlign = ContentAlignment.MiddleRight,
+                Bounds = new Rectangle(16, 10, 240, 22)
+            };
+            card.Controls.Add(_lblBadge);
+
+            // Path input container with subtle border
+            var inputFrame = new Panel
+            {
+                BackColor = Color.FromArgb(14, 16, 22),
+                Bounds = new Rectangle(16, 38, 360, 28)
+            };
+            inputFrame.Paint += delegate(object s, PaintEventArgs e)
+            {
+                using (var pen = new Pen(BorderCard))
+                    e.Graphics.DrawRectangle(pen, 0, 0, inputFrame.Width - 1, inputFrame.Height - 1);
+            };
+            card.Controls.Add(inputFrame);
+
             _pathBox = new TextBox
             {
-                Font = new Font("Consolas", 9.5F),
-                BackColor = Color.FromArgb(16, 18, 23),
-                ForeColor = fg,
-                BorderStyle = BorderStyle.FixedSingle,
-                Bounds = new Rectangle(12, 36, 604, 24)
+                Font = new Font("Consolas", 8.5F),
+                BackColor = Color.FromArgb(14, 16, 22),
+                ForeColor = TextMain,
+                BorderStyle = BorderStyle.None,
+                Bounds = new Rectangle(8, 7, 344, 16)
             };
-            string detected = Patcher.DetectGameDir();
-            _pathBox.Text = detected;
-            card.Controls.Add(_pathBox);
+            _pathBox.TextChanged += delegate { UpdatePathBadge(); };
+            inputFrame.Controls.Add(_pathBox);
 
-            _btnBrowseFolder = new Button
-            {
-                Text = "تحديد مجلد اللعبة...",
-                Font = new Font("Tahoma", 8.5F),
-                BackColor = btnDark,
-                ForeColor = fg,
-                FlatStyle = FlatStyle.Flat,
-                Bounds = new Rectangle(466, 64, 150, 26)
-            };
-            _btnBrowseFolder.FlatAppearance.BorderColor = Color.FromArgb(70, 78, 95);
+            _btnBrowseFolder = MakeSecondaryButton("استعراض", new Rectangle(384, 38, 92, 28));
             _btnBrowseFolder.Click += OnBrowseFolder;
             card.Controls.Add(_btnBrowseFolder);
 
             _btnBrowseExe = new Button
             {
-                Text = "أو اختيار ملف اللعبة (.exe)...",
-                Font = new Font("Tahoma", 8.5F),
-                BackColor = btnDark,
-                ForeColor = fg,
+                Text = "اختيار ملف اللعبة مباشرة",
+                Font = new Font("Segoe UI", 8.2F),
+                ForeColor = TextMuted,
+                BackColor = BgCard,
                 FlatStyle = FlatStyle.Flat,
-                Bounds = new Rectangle(278, 64, 180, 26)
+                Cursor = Cursors.Hand,
+                RightToLeft = RightToLeft.Yes,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Bounds = new Rectangle(306, 70, 170, 24)
             };
-            _btnBrowseExe.FlatAppearance.BorderColor = Color.FromArgb(70, 78, 95);
+            _btnBrowseExe.FlatAppearance.BorderSize = 0;
+            _btnBrowseExe.FlatAppearance.MouseOverBackColor = BgCard;
+            _btnBrowseExe.FlatAppearance.MouseDownBackColor = BgCard;
+            _btnBrowseExe.MouseEnter += delegate { _btnBrowseExe.ForeColor = TextMain; };
+            _btnBrowseExe.MouseLeave += delegate { _btnBrowseExe.ForeColor = TextMuted; };
             _btnBrowseExe.Click += OnBrowseExe;
             card.Controls.Add(_btnBrowseExe);
 
-            var lblStatus = new Label
+            // Progress bar + single status line
+            _progressBar = new FlatProgressBar
             {
-                Text = detected.Length > 0 ? "تم اكتشاف اللعبة تلقائياً" : "لم تُكتشف تلقائياً — حدد المجلد يدوياً",
-                Font = new Font("Tahoma", 8F),
-                ForeColor = detected.Length > 0 ? Color.FromArgb(120, 210, 140) : Color.FromArgb(240, 190, 95),
+                Bounds = new Rectangle(24, 206, 492, 5),
+                Value = 0
+            };
+            Controls.Add(_progressBar);
+
+            _lblStatus = new Label
+            {
+                Text = "جاهز للتثبيت",
+                Font = new Font("Segoe UI", 8.5F),
+                ForeColor = TextMuted,
                 RightToLeft = RightToLeft.Yes,
+                AutoSize = false,
                 TextAlign = ContentAlignment.MiddleLeft,
-                Bounds = new Rectangle(12, 66, 260, 22)
+                Bounds = new Rectangle(24, 216, 492, 22)
             };
-            card.Controls.Add(lblStatus);
+            Controls.Add(_lblStatus);
 
-            _logBox = new RichTextBox
-            {
-                ReadOnly = true,
-                BackColor = Color.FromArgb(15, 17, 22),
-                ForeColor = Color.FromArgb(214, 219, 230),
-                BorderStyle = BorderStyle.FixedSingle,
-                Font = new Font("Tahoma", 9F),
-                RightToLeft = RightToLeft.Yes,
-                Bounds = new Rectangle(18, 184, 628, 180)
-            };
-            Controls.Add(_logBox);
-
-            _btnRestore = new Button
-            {
-                Text = "استعادة الأصل (Uninstall)",
-                Font = new Font("Tahoma", 9.5F),
-                BackColor = btnDark,
-                ForeColor = fg,
-                FlatStyle = FlatStyle.Flat,
-                Bounds = new Rectangle(18, 378, 190, 38)
-            };
-            _btnRestore.FlatAppearance.BorderColor = Color.FromArgb(70, 78, 95);
+            // Bottom action buttons (pure Arabic + RightToLeft.Yes)
+            _btnRestore = MakeSecondaryButton("استعادة الأصل", new Rectangle(24, 246, 150, 38));
+            _btnRestore.Font = new Font("Segoe UI", 9.5F);
             _btnRestore.Click += delegate { RunAction(Patcher.UninstallPatch, "تمت الاستعادة"); };
             Controls.Add(_btnRestore);
 
             _btnInstall = new Button
             {
-                Text = "تثبيت التعريب (Install)",
-                Font = new Font("Tahoma", 10F, FontStyle.Bold),
-                BackColor = accent,
+                Text = "تثبيت التعريب",
+                Font = new Font("Segoe UI", 10F, FontStyle.Bold),
+                BackColor = Accent,
                 ForeColor = Color.White,
                 FlatStyle = FlatStyle.Flat,
-                Bounds = new Rectangle(436, 378, 210, 38)
+                Cursor = Cursors.Hand,
+                RightToLeft = RightToLeft.Yes,
+                Bounds = new Rectangle(316, 246, 200, 38)
             };
             _btnInstall.FlatAppearance.BorderSize = 0;
+            _btnInstall.MouseEnter += delegate { if (_btnInstall.Enabled) _btnInstall.BackColor = AccentHover; };
+            _btnInstall.MouseLeave += delegate { _btnInstall.BackColor = Accent; };
             _btnInstall.Click += delegate { RunAction(Patcher.InstallPatch, "تم التثبيت"); };
             Controls.Add(_btnInstall);
 
-            AppendLog(detected.Length > 0
-                ? "تم العثور على اللعبة تلقائياً. اضغط (تثبيت التعريب) للبدء."
-                : "لم يتم العثور على اللعبة تلقائياً. اضغط (تحديد مجلد اللعبة) أو (اختيار ملف اللعبة .exe).");
+            // Trigger auto-detect and prevent auto-selecting path text
+            string detected = Patcher.DetectGameDir();
+            _pathBox.Text = detected;
+            UpdatePathBadge();
+            Shown += delegate
+            {
+                _pathBox.SelectionStart = 0;
+                _pathBox.SelectionLength = 0;
+                ActiveControl = _btnInstall;
+            };
+        }
+
+        private static Button MakeSecondaryButton(string text, Rectangle bounds)
+        {
+            var btn = new Button
+            {
+                Text = text,
+                Font = new Font("Segoe UI", 9F),
+                BackColor = BtnDark,
+                ForeColor = TextMain,
+                FlatStyle = FlatStyle.Flat,
+                Cursor = Cursors.Hand,
+                RightToLeft = RightToLeft.Yes,
+                Bounds = bounds
+            };
+            btn.FlatAppearance.BorderColor = BorderCard;
+            btn.MouseEnter += delegate { if (btn.Enabled) btn.BackColor = BtnDarkHover; };
+            btn.MouseLeave += delegate { btn.BackColor = BtnDark; };
+            return btn;
+        }
+
+        private void UpdatePathBadge()
+        {
+            string val = _pathBox.Text.Trim();
+            if (val.Length == 0)
+            {
+                _lblBadge.Text = "●  غير محدد";
+                _lblBadge.ForeColor = WarnAmber;
+                return;
+            }
+            try
+            {
+                Patcher.ResolveDataDir(val);
+                _lblBadge.Text = "●  جاهز للتثبيت";
+                _lblBadge.ForeColor = OkGreen;
+            }
+            catch
+            {
+                _lblBadge.Text = "●  مجلد غير صالح";
+                _lblBadge.ForeColor = ErrRed;
+            }
         }
 
         private void OnBrowseFolder(object sender, EventArgs e)
         {
             using (var dlg = new FolderBrowserDialog())
             {
-                dlg.Description = "اختر مجلد Hollow Knight: Silksong";
+                dlg.Description = "اختر مجلد اللعبة";
                 if (dlg.ShowDialog(this) == DialogResult.OK)
                     _pathBox.Text = dlg.SelectedPath;
             }
@@ -1512,22 +1677,32 @@ namespace SilksongArabicSetup
         {
             using (var dlg = new OpenFileDialog())
             {
-                dlg.Title = "اختر ملف Hollow Knight Silksong.exe";
-                dlg.Filter = "Silksong Executable (*.exe)|*.exe|All Files (*.*)|*.*";
+                dlg.Title = "اختر ملف اللعبة";
+                dlg.Filter = "Silksong Executable (*.exe)|*.exe";
                 if (dlg.ShowDialog(this) == DialogResult.OK)
                     _pathBox.Text = Path.GetDirectoryName(dlg.FileName);
             }
         }
 
-        private void AppendLog(string msg)
+        private void SetStatus(string msg, Color color)
         {
             if (InvokeRequired)
             {
-                BeginInvoke(new Action<string>(AppendLog), msg);
+                BeginInvoke(new Action<string, Color>(SetStatus), msg, color);
                 return;
             }
-            _logBox.AppendText(msg + "\r\n");
-            _logBox.ScrollToCaret();
+            _lblStatus.Text = msg;
+            _lblStatus.ForeColor = color;
+        }
+
+        private void SetProgress(int value)
+        {
+            if (InvokeRequired)
+            {
+                BeginInvoke(new Action<int>(SetProgress), value);
+                return;
+            }
+            _progressBar.Value = value;
         }
 
         private void SetButtonsEnabled(bool enabled)
@@ -1543,32 +1718,39 @@ namespace SilksongArabicSetup
             _btnBrowseExe.Enabled = enabled;
         }
 
-        private void RunAction(Action<string, Action<string>> action, string doneTitle)
+        private void RunAction(Action<string, Action<string>, Action<int>> action, string doneTitle)
         {
             string target = _pathBox.Text.Trim();
             if (target.Length == 0)
             {
-                MessageBox.Show(this, "يرجى تحديد مجلد اللعبة أولاً.", "تنبيه", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                SetStatus("اختر مجلد اللعبة أولاً", WarnAmber);
                 return;
             }
 
             SetButtonsEnabled(false);
+            SetProgress(0);
             var thread = new Thread(delegate()
             {
                 try
                 {
-                    action(target, AppendLog);
+                    action(target, delegate(string m) { SetStatus(m, TextMuted); }, SetProgress);
+                    SetStatus(doneTitle + " بنجاح", OkGreen);
                     BeginInvoke(new Action(delegate()
                     {
-                        MessageBox.Show(this, "تمت العملية بنجاح!", doneTitle, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        MessageBox.Show(this,
+                            doneTitle == "تم التثبيت"
+                                ? "تم تثبيت التعريب بنجاح.\nمن إعدادات اللغة داخل اللعبة اختر: Arabic (Dialogues)"
+                                : "تمت استعادة ملفات اللعبة الأصلية بنجاح.",
+                            doneTitle, MessageBoxButtons.OK, MessageBoxIcon.Information);
                     }));
                 }
                 catch (Exception ex)
                 {
-                    AppendLog("خطأ: " + ex.Message);
+                    SetProgress(0);
+                    SetStatus(ex.Message, ErrRed);
                     BeginInvoke(new Action(delegate()
                     {
-                        MessageBox.Show(this, ex.Message, "خطأ", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        MessageBox.Show(this, ex.Message, "تعذّر إكمال العملية", MessageBoxButtons.OK, MessageBoxIcon.Error);
                     }));
                 }
                 finally
